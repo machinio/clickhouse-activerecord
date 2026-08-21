@@ -413,6 +413,55 @@ RSpec.describe 'Migration', :migrations do
       end
     end
 
+    context 'dictionary creation' do
+      after do
+        ActiveRecord::Base.connection.drop_dictionaries
+      end
+
+      context 'dsl with source_table' do
+        let(:directory) { 'dsl_create_dictionary' }
+
+        it 'creates a dictionary pointing at the current database' do
+          subject
+
+          expect(ActiveRecord::Base.connection.dictionaries).to include('some_dictionary')
+
+          create_sql = ActiveRecord::Base.connection.show_create_dictionary('some_dictionary')
+          expect(create_sql).to include('PRIMARY KEY key_id')
+          expect(create_sql).to include('LAYOUT(HASHED())')
+          expect(create_sql).to include('LIFETIME(MIN 300 MAX 600)')
+          expect(create_sql).to include("DB '#{ActiveRecord::Base.connection.current_database}'")
+        end
+
+        it 'resolves values through the dictionary' do
+          subject
+
+          ActiveRecord::Base.connection.insert('INSERT INTO some_dictionary_source (key_id, value_id) VALUES (1, 42)')
+          ActiveRecord::Base.connection.do_execute('SYSTEM RELOAD DICTIONARY some_dictionary', format: nil)
+
+          value = ActiveRecord::Base.connection.select_value(
+            "SELECT dictGetOrDefault('some_dictionary', 'value_id', toUInt64(1), toUInt64(0))"
+          )
+
+          expect(value.to_i).to eq(42)
+        end
+      end
+
+      context 'dsl with raw source' do
+        let(:directory) { 'dsl_create_dictionary_with_raw_source' }
+
+        it 'keeps the source verbatim and supports column defaults' do
+          subject
+
+          create_sql = ActiveRecord::Base.connection.show_create_dictionary('raw_dictionary')
+
+          expect(create_sql).to include("CLICKHOUSE(TABLE 'raw_dictionary_source')")
+          expect(create_sql).to include('LAYOUT(FLAT())')
+          expect(create_sql).to include("DEFAULT 'unknown'")
+        end
+      end
+    end
+
     context 'function creation' do
       before do
         ActiveRecord::Base.connection.drop_functions

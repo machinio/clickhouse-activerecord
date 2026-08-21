@@ -115,6 +115,68 @@ module ActiveRecord
         end
       end
 
+      # Describes a ClickHouse dictionary.
+      # @link https://clickhouse.com/docs/en/sql-reference/statements/create/dictionary
+      class DictionaryDefinition
+        attr_reader :name, :columns, :primary_key, :source, :layout, :lifetime,
+                    :settings, :comment, :if_not_exists, :force, :database
+
+        def initialize(
+          name,
+          primary_key:,
+          layout:,
+          source: nil,
+          source_table: nil,
+          lifetime: nil,
+          settings: nil,
+          comment: nil,
+          if_not_exists: false,
+          force: false,
+          database: nil
+        )
+          if source.nil? && source_table.nil?
+            raise ArgumentError, 'either :source or :source_table must be given'
+          end
+
+          @name = name
+          @columns = []
+          @primary_key = Array(primary_key)
+          @source = source
+          @source_table = source_table
+          @layout = layout
+          @lifetime = lifetime
+          @settings = settings
+          @comment = comment
+          @if_not_exists = if_not_exists
+          @force = force
+          @database = database
+        end
+
+        # Mirrors TableDefinition#column so migrations read the same way.
+        def column(name, type, default: nil, expression: nil, hierarchical: false, injective: false)
+          @columns << {
+            name: name,
+            type: type,
+            default: default,
+            expression: expression,
+            hierarchical: hierarchical,
+            injective: injective
+          }
+
+          self
+        end
+
+        # Resolves :source_table into a CLICKHOUSE source pointing at the current
+        # database, so migrations never have to know the database name themselves.
+        def source_clause(current_database)
+          return source if source
+
+          db = database || current_database
+
+          "CLICKHOUSE(TABLE '#{@source_table}'#{" DB '#{db}'" if db.present?})"
+        end
+      end
+
       class IndexDefinition
         attr_reader :table, :name, :expression, :type, :granularity, :first, :after, :if_exists, :if_not_exists
 

@@ -1,3 +1,14 @@
+### Unreleased
+
+* Add `create_dictionary` / `drop_dictionary` / `drop_dictionaries` migration DSL, plus `dictionaries` and
+  `show_create_dictionary` introspection. `source_table:` resolves the source to the connection's own database,
+  so migrations no longer need raw `execute` for dictionaries.
+* `create_dictionary` is reversible in `change` migrations.
+* Add `ClickhouseAdapter#current_database` as an alias of `#database`, matching the name other adapters use.
+* Fix `SchemaCreation` reading the database name and `cluster_name` from `ActiveRecord::Base` instead of the
+  connection it belongs to. In a multi-database application this pointed materialized view `TO` clauses at the
+  primary (non-ClickHouse) database and silently dropped `ON CLUSTER` from DDL built through schema creation.
+
 ### Version 1.0.7 (Apr 27, 2024)
 
 * Support table indexes

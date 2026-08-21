@@ -368,6 +368,37 @@ module ActiveRecord
         do_execute(fd, format: nil)
       end
 
+      # Creates a ClickHouse dictionary.
+      # @link https://clickhouse.com/docs/en/sql-reference/statements/create/dictionary
+      #
+      #   create_dictionary :seller_canonical_ids,
+      #                     primary_key: :from_seller_id,
+      #                     source_table: :seller_merges,
+      #                     layout: 'HASHED()',
+      #                     lifetime: 'MIN 300 MAX 600' do |d|
+      #     d.column :from_seller_id, 'UInt64'
+      #     d.column :to_seller_id, 'UInt64'
+      #   end
+      def create_dictionary(name, **options)
+        definition = Clickhouse::DictionaryDefinition.new(name, **options)
+        yield definition if block_given?
+
+        do_execute(schema_creation.accept(definition), format: nil)
+      end
+
+      def drop_dictionary(name, options = {})
+        query = "DROP DICTIONARY"
+        query = "#{query} IF EXISTS" if options[:if_exists]
+        query = "#{query} #{quote_table_name(name)}#{cluster_sql_suffix}"
+        query = "#{query} SYNC" if options[:sync]
+
+        do_execute(query, format: nil)
+      end
+
+      def drop_dictionaries
+        dictionaries.each { |dictionary| drop_dictionary(dictionary) }
+      end
+
       # Drops a ClickHouse database.
       def drop_database(name) #:nodoc:
         sql = "DROP DATABASE IF EXISTS #{quote_table_name(name)}#{cluster_sql_suffix}"
@@ -575,6 +606,10 @@ module ActiveRecord
       def database
         @config[:database]
       end
+
+      # Rails names this current_database across adapters; keep both so schema
+      # statements and migrations can use the conventional name.
+      alias current_database database
 
       # Returns the shard name from the configuration.
       # This is used to identify the shard in replication paths when using both sharding and replication.

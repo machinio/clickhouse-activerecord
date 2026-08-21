@@ -277,6 +277,54 @@ end
 ```
 
 
+### Dictionaries
+
+```ruby
+class CreateSellerCanonicalIds < ActiveRecord::Migration[7.1]
+  def change
+    create_dictionary :seller_canonical_ids,
+                      primary_key: :from_seller_id,
+                      source_table: :seller_merges,
+                      layout: 'HASHED()',
+                      lifetime: 'MIN 300 MAX 600',
+                      if_not_exists: true do |d|
+      d.column :from_seller_id, 'UInt64'
+      d.column :to_seller_id, 'UInt64'
+    end
+  end
+end
+```
+
+`source_table:` builds a `CLICKHOUSE(...)` source pointed at the connection's own database, so migrations never
+have to interpolate the database name. Pass `source:` instead to write any source expression verbatim:
+
+```ruby
+create_dictionary :countries,
+                  primary_key: :id,
+                  source: "HTTP(url 'https://example.com/countries.tsv' format 'TabSeparated')",
+                  layout: 'FLAT()',
+                  lifetime: '3600'
+```
+
+Column options mirror the ClickHouse syntax:
+
+```ruby
+d.column :parent_id, 'UInt64', hierarchical: true
+d.column :label, 'String', default: 'unknown'
+d.column :full_name, 'String', expression: "concat(first_name, ' ', last_name)"
+```
+
+Other options: `force: true` (emits `CREATE OR REPLACE`), `settings:`, `comment:`, `database:`.
+
+Dictionaries are reversible in `change` migrations, and can be inspected or dropped:
+
+```ruby
+connection.dictionaries              #=> ['seller_canonical_ids']
+connection.show_create_dictionary('seller_canonical_ids')
+drop_dictionary :seller_canonical_ids, if_exists: true
+connection.drop_dictionaries         # drops every dictionary in the database
+```
+
 ### Using replica and cluster params in connection parameters
 
 ```yml

@@ -154,6 +154,19 @@ module ActiveRecord
           result['data'].flatten
         end
 
+        def dictionaries(name = nil)
+          result = do_system_execute("SELECT name FROM system.dictionaries WHERE database = #{quote(current_database)}", name)
+          return [] if result.nil?
+          result['data'].flatten
+        end
+
+        def show_create_dictionary(dictionary)
+          result = do_system_execute("SHOW CREATE DICTIONARY #{quote_table_name(dictionary)}")
+          return if result.nil?
+
+          result['data'].try(:first).try(:first)&.gsub(/[\n\s]+/m, ' ')
+        end
+
         def show_create_function(function)
           do_execute("SELECT create_query FROM system.functions WHERE origin = 'SQLUserDefined' AND name = '#{function}'", format: nil).sub(/\ACREATE FUNCTION/, 'CREATE OR REPLACE FUNCTION')
         end

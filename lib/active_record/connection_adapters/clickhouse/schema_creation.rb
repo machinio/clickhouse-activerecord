@@ -170,18 +170,47 @@ module ActiveRecord
           sql.join(' ')
         end
 
+        def visit_DictionaryDefinition(o)
+          sql = +"CREATE#{' OR REPLACE' if o.force} DICTIONARY "
+          sql << "IF NOT EXISTS " if o.if_not_exists
+          sql << quote_table_name(o.name)
+          sql << cluster_sql_suffix
+
+          sql << " (#{o.columns.map { |column| dictionary_column(column) }.join(', ')})" if o.columns.present?
+          sql << " PRIMARY KEY #{o.primary_key.map { |key| quote_column_name(key) }.join(', ')}"
+          sql << " SOURCE(#{o.source_clause(current_database)})"
+          sql << " LAYOUT(#{o.layout})"
+          sql << " LIFETIME(#{o.lifetime})" if o.lifetime
+          sql << " SETTINGS(#{o.settings})" if o.settings
+          sql << " COMMENT #{@conn.quote(o.comment)}" if o.comment.present?
+          sql
+        end
+
+        def dictionary_column(column)
+          sql = +"#{quote_column_name(column[:name])} #{column[:type]}"
+          sql << " DEFAULT #{@conn.quote(column[:default])}" unless column[:default].nil?
+          sql << " EXPRESSION #{column[:expression]}" if column[:expression]
+          sql << ' HIERARCHICAL' if column[:hierarchical]
+          sql << ' INJECTIVE' if column[:injective]
+          sql
+        end
+
         def visit_CreateIndexDefinition(o)
           visit_IndexDefinition(o.index, true)
         end
 
+        # Read from the connection this SchemaCreation belongs to. Reaching for
+        # ActiveRecord::Base instead would pick up the primary (often non-ClickHouse)
+        # connection in a multi-database application, silently pointing TO clauses
+        # at the wrong database and dropping ON CLUSTER from every DDL.
         def current_database
-          ActiveRecord::Base.connection_db_config.database
+          @conn.database
         end
 
         private
 
         def cluster
-          ActiveRecord::Base.connection_db_config.configuration_hash[:cluster_name]
+          @conn.cluster
         end
 
         def cluster_sql_suffix
