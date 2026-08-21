@@ -3,7 +3,8 @@ module CoreExtensions
     module SchemaMigration
 
       def create_table
-        return super unless connection.is_a?(::ActiveRecord::ConnectionAdapters::ClickhouseAdapter)
+        conn = respond_to?(:lease_connection) ? lease_connection : connection
+          return super unless conn.is_a?(::ActiveRecord::ConnectionAdapters::ClickhouseAdapter)
 
         return if table_exists?
 
@@ -29,7 +30,8 @@ module CoreExtensions
       end
 
       def create_version(version)
-        return super unless connection.is_a?(::ActiveRecord::ConnectionAdapters::ClickhouseAdapter)
+        conn = respond_to?(:lease_connection) ? lease_connection : connection
+          return super unless conn.is_a?(::ActiveRecord::ConnectionAdapters::ClickhouseAdapter)
 
         im = ::Arel::InsertManager.new(arel_table)
         im.insert(arel_table[primary_key] => version, arel_table['active'] => 1)
@@ -37,7 +39,8 @@ module CoreExtensions
       end
 
       def delete_version(version)
-        return super unless connection.is_a?(::ActiveRecord::ConnectionAdapters::ClickhouseAdapter)
+        conn = respond_to?(:lease_connection) ? lease_connection : connection
+          return super unless conn.is_a?(::ActiveRecord::ConnectionAdapters::ClickhouseAdapter)
 
         im = ::Arel::InsertManager.new(arel_table)
         im.insert(arel_table[primary_key] => version.to_s, arel_table['active'] => 0)
@@ -45,7 +48,8 @@ module CoreExtensions
       end
 
       def versions
-        return super unless connection.is_a?(::ActiveRecord::ConnectionAdapters::ClickhouseAdapter)
+        conn = respond_to?(:lease_connection) ? lease_connection : connection
+          return super unless conn.is_a?(::ActiveRecord::ConnectionAdapters::ClickhouseAdapter)
 
         sm = ::Arel::SelectManager.new(arel_table)
         sm.final!

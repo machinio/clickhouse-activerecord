@@ -28,6 +28,16 @@ module ClickhouseActiverecord
     ActiveRecord::QueryMethods.prepend(CoreExtensions::ActiveRecord::QueryMethods)
     ActiveRecord::SchemaMigration.prepend(CoreExtensions::ActiveRecord::SchemaMigration)
 
+    # Map(String, DateTime) would otherwise be wrapped by TimeZoneConverter,
+    # which raises "Hash values are not supported" on the Hash it receives.
+    ActiveRecord::AttributeMethods::TimeZoneConversion::ClassMethods.prepend(Module.new do
+      def create_time_zone_conversion_attribute?(name, cast_type)
+        return false if cast_type.is_a?(::ActiveRecord::ConnectionAdapters::Clickhouse::OID::Map)
+
+        super
+      end
+    end)
+
     Arel::Nodes::SelectCore.prepend(CoreExtensions::Arel::Nodes::SelectCore)
     Arel::Nodes::SelectStatement.prepend(CoreExtensions::Arel::Nodes::SelectStatement)
     Arel::SelectManager.prepend(CoreExtensions::Arel::SelectManager)

@@ -82,10 +82,12 @@ module ActiveRecord
           end
         end
 
+        # Returns nil rather than true: since Rails 8.0 the returned value is fed
+        # through type_for_attribute(...).deserialize, which crashes on a bare true.
         def exec_insert(sql, name, _binds, _pk = nil, _sequence_name = nil, returning: nil)
           new_sql = sql.dup.sub(/ (DEFAULT )?VALUES/, " VALUES")
           do_execute(new_sql, name, format: nil)
-          true
+          nil
         end
 
         def internal_exec_query(sql, name = nil, binds = [], prepare: false, async: false, allow_retry: false)

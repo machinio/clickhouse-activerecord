@@ -686,8 +686,10 @@ module ActiveRecord
 
       protected
 
-      def last_inserted_id(result)
-        result
+      # Rails 8.0 changed persistence to deserialize this value before writing it
+      # to the attribute, so returning the raw result raises instead of being ugly.
+      def last_inserted_id(_result)
+        nil
       end
 
       def change_column_for_alter(table_name, column_name, type, **options)

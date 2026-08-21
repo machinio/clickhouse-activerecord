@@ -1,5 +1,28 @@
 ### Unreleased
 
+Schema dumper fixes:
+
+* Dump `Map` columns verbatim as `t.column name, "Map(...)"`. Reading `column.key_type` raised `NoMethodError`
+  (the reader lives on the OID type, not the column), which silently dropped every table with a Map column —
+  including `tracking_events` and `tracking_pageviews` — from the dump entirely.
+* Dump dictionaries as `create_dictionary` instead of `create_table`, which would have recreated them as plain
+  tables on schema load.
+
+Ported from upstream PNixx/clickhouse-activerecord (2026):
+
+* Return `nil` from `exec_insert` and `last_inserted_id` — since Rails 8.0 the value is passed through
+  `type_for_attribute(...).deserialize`, which raises on the previous `true` (#245, upstream 9391d8c).
+* Use `lease_connection` instead of `connection` in `SchemaMigration` extensions on Rails 7.2+ (#262).
+* Fix schema dump ignoring indexes whose expression spans multiple columns, e.g. `INDEX idx (a * b, date)` (#234).
+* Honor `unsigned: false` on integer columns declared without a `limit` (#253).
+* Support `Float` and `Bool` value types in `Map` columns, and skip re-parsing `Date`/`DateTime` values the
+  driver already deserialized (#237, #239).
+* Prevent `TimeZoneConverter` from wrapping `Map` attributes, which raised "Hash values are not supported"
+  for `Map(String, DateTime)` (#238).
+* Guard the Arel view-name rewrite against expressions that do not respond to `relation`, and inline
+  `sanitize_as_setting_name` — it called an adapter method that does not exist here (#245).
+
+
 * Add `create_dictionary` / `drop_dictionary` / `drop_dictionaries` migration DSL, plus `dictionaries` and
   `show_create_dictionary` introspection. `source_table:` resolves the source to the connection's own database,
   so migrations no longer need raw `execute` for dictionaries.

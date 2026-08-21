@@ -29,9 +29,15 @@ module ActiveRecord
               value.map { |item| deserialize(item) }
             else
               return value if value.nil?
+              return value if already_deserialized?(value)
+
               case @value_type
                 when :integer
                   value.to_i
+                when :float
+                  value.to_f
+                when :boolean
+                  ActiveRecord::Type::Boolean.new.cast(value)
                 when :datetime
                   ::DateTime.parse(value)
                 when :date
@@ -52,6 +58,10 @@ module ActiveRecord
               case @value_type
                 when :integer
                   value.to_i
+                when :float
+                  value.to_f
+                when :boolean
+                  ActiveRecord::Type::Boolean.new.serialize(value)
                 when :datetime
                   DateTime.new.serialize(value)
                 when :date
@@ -66,12 +76,23 @@ module ActiveRecord
 
           private
 
+          # JSON responses can already contain parsed Date/DateTime objects, and
+          # re-parsing those raises instead of being a no-op.
+          def already_deserialized?(value)
+            (@value_type == :date && value.is_a?(::Date)) ||
+              (@value_type == :datetime && (value.is_a?(::DateTime) || value.is_a?(::Time)))
+          end
+
           def cast_type(type)
             return type if type.nil?
 
             case type
             when /U?Int\d+/
               :integer
+            when /Float\d+/
+              :float
+            when /Bool/
+              :boolean
             when /DateTime/
               :datetime
             when /Date/
@@ -87,8 +108,10 @@ module ActiveRecord
             case cast_type(type)
             when :string
               "'#{value}'"
-            when :integer
+            when :integer, :float
               value
+            when :boolean
+              value ? 1 : 0
             when :datetime, :date
               "'#{value.iso8601}'"
             when /Array\(.*\)/

@@ -20,7 +20,14 @@ module ClickhouseActiverecord
         function(function, stream)
       end
 
-      sorted_tables = @connection.tables.sort {|a,b| @connection.show_create_table(a).match(/^CREATE\s+(MATERIALIZED\s+)?VIEW/) ? 1 : a <=> b }
+      # Dictionaries show up in SHOW TABLES, but dumping one as create_table
+      # would recreate it as a plain table on schema load.
+      dictionaries = @connection.dictionaries
+      dictionaries.each do |dictionary|
+        dictionary(dictionary, stream) unless ignored?(dictionary)
+      end
+
+      sorted_tables = (@connection.tables - dictionaries).sort {|a,b| @connection.show_create_table(a).match(/^CREATE\s+(MATERIALIZED\s+)?VIEW/) ? 1 : a <=> b }
       sorted_tables.each do |table_name|
         table(table_name, stream) unless ignored?(table_name)
       end
@@ -89,7 +96,7 @@ module ClickhouseActiverecord
               raise StandardError, "Unknown type '#{column.sql_type}' for column '#{column.name}'" unless @connection.valid_type?(column.type)
               next if column.name == pk || column.name =~ /\./
               name = column.name =~ (/\./) ? "\"`#{column.name}`\"" : column.name.inspect
-              if column.sql_type.match?(/^(Simple)?AggregateFunction/)
+              if dump_as_raw_sql_type?(column)
                 tbl.print "    t.column #{name}, #{column.sql_type.inspect}"
                 colspec = prepare_column_options(column)
                 tbl.print ", #{format_colspec(colspec)}" if colspec.present?
@@ -113,7 +120,7 @@ module ClickhouseActiverecord
             end
           end
 
-          indexes = sql.scan(/INDEX \S+ \S+ TYPE .*? GRANULARITY \d+/)
+          indexes = sql.scan(/INDEX \S+ .+? TYPE .*? GRANULARITY \d+/)
           if indexes.any?
             tbl.puts ''
             indexes.flatten.map!(&:strip).each do |index|
@@ -139,6 +146,56 @@ module ClickhouseActiverecord
       sql = @connection.show_create_function(function)
       stream.puts "  # SQL: #{sql}" if sql
       stream.puts "  create_function \"#{function}\", \"#{sql.sub(/\ACREATE(OR REPLACE)? FUNCTION (.*?) AS/, '').strip}\", force: true" if sql
+    end
+
+    def dictionary(dictionary, stream)
+      sql = @connection.show_create_dictionary(dictionary)
+      return if sql.blank?
+
+      stream.puts "  # DICTIONARY: #{dictionary}"
+      stream.puts "  # SQL: #{sql}"
+
+      columns = sql[/\A[^(]*\((.*?)\)\s+PRIMARY KEY/m, 1].to_s
+      primary_key = sql[/PRIMARY KEY\s+(.*?)\s+SOURCE\(/m, 1].to_s
+      source = balanced_clause(sql, 'SOURCE')
+      layout = balanced_clause(sql, 'LAYOUT')
+      lifetime = balanced_clause(sql, 'LIFETIME')
+
+      options = ["primary_key: #{primary_key.split(',').map { |k| k.strip.delete('`').to_sym }.then { |k| k.one? ? k.first : k }.inspect}"]
+      options << "source: #{source.inspect}"
+      options << "layout: #{layout.inspect}"
+      options << "lifetime: #{lifetime.inspect}" if lifetime.present?
+
+      stream.puts "  create_dictionary #{dictionary.inspect}, #{options.join(', ')} do |d|"
+      columns.split(/,(?![^(]*\))/).each do |column|
+        name, type = column.strip.split(/\s+/, 2)
+        next if name.blank? || type.blank?
+
+        stream.puts "    d.column #{name.delete('`').inspect}, #{type.strip.inspect}"
+      end
+      stream.puts "  end"
+      stream.puts
+    end
+
+    # SOURCE/LAYOUT bodies contain nested parentheses, so a non-greedy regex
+    # would stop at the first closing bracket.
+    def balanced_clause(sql, keyword)
+      start = sql.index("#{keyword}(")
+      return if start.nil?
+
+      cursor = start + keyword.length
+      depth = 0
+      body_start = cursor + 1
+
+      sql[cursor..].each_char.with_index do |char, offset|
+        depth += 1 if char == '('
+        if char == ')'
+          depth -= 1
+          return sql[body_start...(cursor + offset)] if depth.zero?
+        end
+      end
+
+      nil
     end
 
     def format_options(options)
@@ -193,24 +250,28 @@ module ClickhouseActiverecord
       spec = {}
       spec[:unsigned] = schema_unsigned(column)
 
-      if column.type == :map
-        spec[:key_type] = "\"#{column.key_type}\""
-        spec[:value_type] = "\"#{column.value_type}\""
-        spec[:array] = nil
-      end
-
       if [:enum8, :enum16].include?(column.type) || column.sql_type =~ /Array/
         spec[:value] = "\"#{column.sql_type}\""
       end
 
-      spec[:array] = schema_array(column)
-      spec[:map] = schema_map(column)
-      if spec[:map] == :array
-        spec[:array] = nil
+      unless dump_as_raw_sql_type?(column)
+        spec[:array] = schema_array(column)
+        spec[:map] = schema_map(column)
+        spec[:array] = nil if spec[:map] == :array
+        spec[:low_cardinality] = schema_low_cardinality(column)
       end
-      spec[:low_cardinality] = schema_low_cardinality(column)
+
       spec[:codec] = column.codec.inspect if column.codec
       spec.merge(super).compact
+    end
+
+    # Types the column DSL cannot round-trip: dumped verbatim as
+    # `t.column name, "SqlType"` so the schema stays loadable.
+    #
+    # Map is here because Column exposes no key_type/value_type - reading them
+    # raised NoMethodError and silently dropped the whole table from the dump.
+    def dump_as_raw_sql_type?(column)
+      column.sql_type.match?(/\A(Simple)?AggregateFunction/) || column.type == :map
     end
 
     def index_parts(index)
