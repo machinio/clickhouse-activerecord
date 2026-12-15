@@ -357,6 +357,32 @@ RSpec.describe 'Migration', :migrations do
       end
     end
 
+    describe 'drop table sync with sync_drops disabled' do
+      around do |example|
+        config = ActiveRecord::Base.connection_db_config.configuration_hash
+        ActiveRecord::Base.establish_connection(config.merge(sync_drops: false))
+        example.run
+      ensure
+        ActiveRecord::Base.establish_connection(config)
+      end
+
+      it 'drops table without SYNC' do
+        migrations_dir = File.join(FIXTURES_PATH, 'migrations', 'dsl_drop_table_sync')
+        quietly { ActiveRecord::MigrationContext.new(migrations_dir).up(1) }
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] }
+
+        ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') do
+          quietly { ActiveRecord::MigrationContext.new(migrations_dir).up(2) }
+        end
+
+        expect(ActiveRecord::Base.connection.tables).not_to include('some')
+        drops = queries.grep(/DROP TABLE/)
+        expect(drops.size).to eq(1)
+        expect(drops.first).not_to include('SYNC')
+      end
+    end
+
     describe 'add column' do
       let(:directory) { 'dsl_add_column' }
       it 'adds a new column' do

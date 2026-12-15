@@ -338,6 +338,18 @@ default: &default
 
 Engines `MergeTree` and all support replication engines will be replaced to `Replicated***('/clickhouse/tables/cluster_name/database.table', '{replica}')`
 
+### Skipping `SYNC` on drops
+
+`drop_table`, `drop_dictionary` and `drop_function` append `SYNC` when called with `sync: true`. A synchronous drop
+waits until the object is fully released, which takes seconds per Kafka-engine table or materialized view.
+Set `sync_drops: false` to ignore the `sync` option, for example to rebuild a development or test database faster:
+
+```yml
+development:
+  ***
+  sync_drops: false
+```
+
 ## Donations
 
 Donations to this project are going directly to [PNixx](https://github.com/PNixx), the original author of this project:
