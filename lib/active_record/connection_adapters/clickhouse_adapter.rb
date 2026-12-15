@@ -390,7 +390,7 @@ module ActiveRecord
         query = "DROP DICTIONARY"
         query = "#{query} IF EXISTS" if options[:if_exists]
         query = "#{query} #{quote_table_name(name)}#{cluster_sql_suffix}"
-        query = "#{query} SYNC" if options[:sync]
+        query = "#{query} SYNC" if sync_drop?(options)
 
         do_execute(query, format: nil)
       end
@@ -422,7 +422,7 @@ module ActiveRecord
         query = "DROP TABLE"
         query = "#{query} IF EXISTS " if options[:if_exists]
         query = "#{query} #{quote_table_name(table_name)}#{cluster_sql_suffix}"
-        query = "#{query} SYNC" if options[:sync]
+        query = "#{query} SYNC" if sync_drop?(options)
 
         do_execute(query)
 
@@ -436,7 +436,7 @@ module ActiveRecord
         query = "DROP FUNCTION"
         query = "#{query} IF EXISTS " if options[:if_exists]
         query = "#{query} #{quote_table_name(name)}#{cluster_sql_suffix}"
-        query = "#{query} SYNC" if options[:sync]
+        query = "#{query} SYNC" if sync_drop?(options)
 
         do_execute(query, format: nil)
       end
@@ -699,6 +699,10 @@ module ActiveRecord
       end
 
       private
+
+      def sync_drop?(options)
+        options[:sync] && @config.fetch(:sync_drops, true).to_s != 'false'
+      end
 
       def connect
         @connection = @connection_parameters[:connection] || Net::HTTP.start(@connection_parameters[:host], @connection_parameters[:port], use_ssl: @connection_parameters[:ssl], verify_mode: OpenSSL::SSL::VERIFY_NONE)
